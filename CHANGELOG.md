@@ -7,6 +7,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Documentation
+
+- Add a read-only quick start with private credential-file creation and Docker ownership guidance.
+- Document request parsing, redirects, output privacy, exit codes, and local failures after a request.
+- Clarify historical compatibility evidence, upgrade requirements, and private vulnerability reporting.
+
 ## [0.2.0] - 2026-10-04
 
 ### Changed

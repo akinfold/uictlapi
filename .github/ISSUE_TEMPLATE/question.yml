@@ -7,19 +7,21 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do not include credentials, cookies, CSRF tokens, public IP addresses, or personal hostnames. UniFi API paths can change between releases, so include the UniFi Network version.
+        Use synthetic examples. Do not attach real logs, auth files, configuration, response bodies, screenshots, or copied browser requests. Keep passwords, cookies, CSRF tokens, addresses, hostnames, site names, and resource IDs out of reports. API paths can change between releases, so include the Network version when known. Report suspected vulnerabilities privately at https://github.com/akinfold/uictlapi/security/advisories/new.
   - type: input
     id: version
     attributes:
       label: uictlapi version
-      placeholder: "uictlapi, version 0.1.3"
+      description: If installation failed, give the requested version or enter unknown.
+      placeholder: "uictlapi, version 0.2.0"
     validations:
       required: true
   - type: input
     id: network-version
     attributes:
       label: UniFi Network version
-      placeholder: "10.5.67"
+      description: Enter unknown if unavailable, including for installation questions.
+      placeholder: "10.5.67 or unknown"
     validations:
       required: true
   - type: textarea
@@ -32,6 +34,10 @@ body:
     id: attempted
     attributes:
       label: What have you tried?
-      description: Include a sanitized command and output when available.
+      description: |
+        Give a minimal synthetic command. Include the HTTP status and process exit code if available.
+        Even with --status-only, stderr can include header values. Keep raw errors and tracebacks private.
+        --show-headers can reveal cookies and CSRF tokens. The -o option saves the raw response body.
+        Include the installed requests-unifi-auth version for login problems. For Docker, include the tag or digest and platform.
     validations:
       required: true

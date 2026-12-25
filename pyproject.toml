@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "uictlapi"
 version = "0.2.0"
-description = "Curl-like CLI for the UniFi Controller / UniFi OS Web UI API, with login and CSRF handled for you."
+description = "Send HTTP requests to the UniFi Web UI API from the command line. uictlapi uses requests-unifi-auth for login and CSRF tokens."
 readme = "README.md"
 authors = [{name = "Roman Akinfeev", email = "akinfold@gmail.com"}]
 license = "MIT"
@@ -37,6 +37,8 @@ classifiers = [
 [project.urls]
 Homepage = "https://github.com/akinfold/uictlapi"
 Repository = "https://github.com/akinfold/uictlapi"
+Documentation = "https://github.com/akinfold/uictlapi/blob/main/README.md"
+Security = "https://github.com/akinfold/uictlapi/blob/main/SECURITY.md"
 Issues = "https://github.com/akinfold/uictlapi/issues"
 Changelog = "https://github.com/akinfold/uictlapi/blob/main/CHANGELOG.md"
 
