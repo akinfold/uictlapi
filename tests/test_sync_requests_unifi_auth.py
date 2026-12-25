@@ -60,3 +60,23 @@ def test_apply_updates(sync_mod):
     assert 'version = "0.1.4"' in new_py
     assert 'current_version = "0.1.4"' in new_py
     assert new_init == '__version__ = "0.1.4"\n'
+
+
+def test_sync_only_reports_updates(sync_mod, tmp_path, monkeypatch):
+    pyproject = tmp_path / "pyproject.toml"
+    text = 'version = "0.2.0"\ndependencies = ["requests-unifi-auth>=0.3.0"]\n'
+    pyproject.write_text(text)
+    monkeypatch.setattr(sync_mod, "PYPROJECT", pyproject)
+    monkeypatch.setattr(sync_mod, "fetch_pypi_version", lambda _: "0.3.1")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    assert sync_mod.sync() == 0
+    assert pyproject.read_text() == text
+    assert (tmp_path / "output").read_text() == (
+        "updated=true\ndep_version=0.3.1\npackage_version=0.2.1\n"
+    )
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["output", "pyproject.toml"]
+
+
+def test_sync_rejects_writing_mode(sync_mod):
+    with pytest.raises(RuntimeError, match="read-only"):
+        sync_mod.sync(dry_run=False)

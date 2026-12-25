@@ -303,11 +303,13 @@ def test_request_uses_json_and_auth(monkeypatch):
 
         return Dummy()
 
-    monkeypatch.setattr(cli.requests, "request", fake_request)
+    session = cli.requests.Session()
+    monkeypatch.setattr(session, "request", fake_request)
 
     auth = object()
 
     cli._request(
+        session=session,
         method="POST",
         url="http://example.test",
         headers={"H": "v"},
@@ -338,18 +340,20 @@ def test_request_data_file_and_multiple(monkeypatch, tmp_path):
 
         return Dummy()
 
-    monkeypatch.setattr(cli.requests, "request", fake_request)
+    session = cli.requests.Session()
+    monkeypatch.setattr(session, "request", fake_request)
 
     f = tmp_path / "bin.dat"
     f.write_bytes(b"binarycontent")
 
     # single data file -> bytes body
     cli._request(
+        session=session,
         method="PUT",
         url="http://x.test",
         headers={},
         params={},
-        data=[f"@{f}"],
+        data=[f.read_bytes()],
         json_body=None,
         auth=None,
         timeout=None,
@@ -358,9 +362,10 @@ def test_request_data_file_and_multiple(monkeypatch, tmp_path):
     )
     assert calls[0]["data"] == b"binarycontent"
 
-    # multiple data entries -> dict
+    # multiple data entries preserve order
     calls.clear()
     cli._request(
+        session=session,
         method="PUT",
         url="http://x.test",
         headers={},
@@ -372,7 +377,7 @@ def test_request_data_file_and_multiple(monkeypatch, tmp_path):
         allow_redirects=True,
         verify=True,
     )
-    assert calls[0]["data"] == {"k": "1", "v": "2"}
+    assert calls[0]["data"] == [("k", "1"), ("v", "2")]
 
 
 def _make_dummy_response(status=200, content=b'{"ok":true}', headers=None, reason="OK"):
@@ -386,6 +391,12 @@ def _make_dummy_response(status=200, content=b'{"ok":true}', headers=None, reaso
             self.headers = headers or {"Content-Type": "application/json"}
             self.content = content
             self.raw = Raw()
+
+        def iter_content(self, chunk_size):
+            yield self.content
+
+        def close(self):
+            pass
 
         def json(self):
             return json.loads(self.content.decode("utf-8"))
@@ -415,9 +426,10 @@ def test_print_response_output_and_status_only(tmp_path, capsys):
         content=b"binarydata", headers={"Content-Type": "application/octet-stream"}
     )
     out_file = tmp_path / "out.bin"
-    cli._print_response(
-        r, show_headers=False, pretty=False, output=str(out_file), status_only=False
-    )
+    with cli._destination(str(out_file)) as destination:
+        cli._print_response(
+            r, show_headers=False, pretty=False, output=destination, status_only=False
+        )
     assert out_file.read_bytes() == b"binarydata"
 
     # status_only prints only status code

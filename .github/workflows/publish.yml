@@ -1,7 +1,4 @@
-# Publish on semver tag push: test → PyPI → Docker Hub → GitHub Release.
-# Also runnable via workflow_dispatch on a tag ref (used by sync-requests-unifi-auth,
-# because GITHUB_TOKEN tag pushes do not trigger push workflows).
-# Manual release: bump on main, then git tag vX.Y.Z && git push origin vX.Y.Z
+# Release only a checked tag. See scripts/release_check.py for validation.
 name: Publish
 
 on:
@@ -10,11 +7,34 @@ on:
       - "v*.*.*"
   workflow_dispatch:
 
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
+  source-check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Check tag, source version, and main history
+        id: source
+        run: python scripts/release_check.py source
+
   test:
+    needs: source-check
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -22,6 +42,9 @@ jobs:
         python-version: ["3.10", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -41,9 +64,12 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    needs: test
+    needs: [source-check, test]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -53,17 +79,42 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install build
-          python -m build
+          python -m build --outdir release/dist
+          python scripts/release_check.py artifacts
 
       - name: Upload distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-${{ github.ref_name }}
-          path: dist/
+          name: release-${{ github.ref_name }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+  release-check:
+    runs-on: ubuntu-latest
+    needs: [source-check, build]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Download the accepted build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.ref_name }}
+          path: release/
+
+      - name: Verify source, file hashes, and isolated installations
+        run: python scripts/release_check.py verify --install
 
   pypi-publish:
     runs-on: ubuntu-latest
-    needs: build
+    needs: release-check
     permissions:
       id-token: write
     environment:
@@ -73,20 +124,25 @@ jobs:
       - name: Retrieve release distributions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist-${{ github.ref_name }}
-          path: dist/
+          name: release-${{ github.ref_name }}
+          path: release/
 
       - name: Publish release distributions to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: release/dist/
 
   docker:
     runs-on: ubuntu-latest
-    needs: test
+    needs: [source-check, release-check, pypi-publish]
     permissions:
       contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Docker meta
         id: meta
@@ -112,6 +168,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push
+        id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -120,10 +177,13 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
+      - name: Record the published image digest
+        run: echo "Published image digest ${{ steps.image.outputs.digest }}"
+
   github-release:
     runs-on: ubuntu-latest
     needs:
-      - build
+      - release-check
       - pypi-publish
       - docker
     permissions:
@@ -132,12 +192,14 @@ jobs:
       - name: Retrieve release distributions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist-${{ github.ref_name }}
-          path: dist/
+          name: release-${{ github.ref_name }}
+          path: release/
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
-          files: dist/*
+          files: |
+            release/dist/*
+            release/manifest.json
           generate_release_notes: true
           fail_on_unmatched_files: true

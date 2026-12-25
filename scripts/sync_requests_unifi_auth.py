@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Raise the requests-unifi-auth floor to the latest PyPI release if needed.
+"""Report a newer requests-unifi-auth release without changing the repository.
 
-When the floor moves, bump this package's patch version in pyproject.toml and
-src/uictlapi/__init__.py (and tool.bumpversion current_version).
-
-Intended for CI (see .github/workflows/sync-requests-unifi-auth.yml). Exit codes:
-0 — success (updated or already current)
-1 — error
+The proposed versions are informational. A dependency update needs a separate
+review and does not create a commit, tag, or release. Exit codes: 0 for a
+successful check, 1 for an invalid response or a failed check.
 """
 
 from __future__ import annotations
@@ -124,12 +121,16 @@ def write_github_output(**values: str) -> None:
             handle.write(f"{key}={value}\n")
 
 
-def sync(*, dry_run: bool = False) -> int:
+def sync(*, dry_run: bool = True) -> int:
+    if not dry_run:
+        raise RuntimeError("Dependency checks are read-only")
     pyproject_text = PYPROJECT.read_text(encoding="utf-8")
-    init_text = INIT_PY.read_text(encoding="utf-8")
 
     current_floor = read_dep_floor(pyproject_text)
     latest = fetch_pypi_version(DEP_NAME)
+    parsed = Version(latest)
+    if latest != str(parsed) or parsed.is_prerelease or parsed.is_devrelease:
+        raise RuntimeError("PyPI did not return a canonical final release version")
     package_version = read_project_version(pyproject_text)
 
     if Version(latest) <= Version(current_floor):
@@ -145,27 +146,10 @@ def sync(*, dry_run: bool = False) -> int:
 
     new_package_version = bump_patch(package_version)
     print(
-        f"Updating {DEP_NAME}>={current_floor} → >={latest}; "
+        f"Available update: {DEP_NAME}>={current_floor} → >={latest}; "
         f"uictlapi {package_version} → {new_package_version}"
     )
 
-    new_pyproject, new_init = apply_updates(
-        pyproject_text=pyproject_text,
-        init_text=init_text,
-        new_dep_version=latest,
-        new_package_version=new_package_version,
-    )
-
-    if dry_run:
-        write_github_output(
-            updated="true",
-            dep_version=latest,
-            package_version=new_package_version,
-        )
-        return 0
-
-    PYPROJECT.write_text(new_pyproject, encoding="utf-8")
-    INIT_PY.write_text(new_init, encoding="utf-8")
     write_github_output(
         updated="true",
         dep_version=latest,
@@ -179,11 +163,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Compute updates without writing files",
+        help="Check without writing files (the only supported mode)",
     )
-    args = parser.parse_args(argv)
+    parser.parse_args(argv)
     try:
-        return sync(dry_run=args.dry_run)
+        return sync()
     except Exception as exc:  # noqa: BLE001 — CLI boundary
         print(f"error: {exc}", file=sys.stderr)
         return 1

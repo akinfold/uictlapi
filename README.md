@@ -22,7 +22,10 @@ version of UniFi Network.
 ## Install
 
 Use Python 3.10 or later. pip installs Click, idna, `requests>=2.32.4`,
-and `requests-unifi-auth>=0.3.0`.
+`urllib3>=2.8.1`, and `requests-unifi-auth>=0.3.0`.
+
+This guide describes the source tree. Check the [changelog](https://github.com/akinfold/uictlapi/blob/main/CHANGELOG.md)
+and the installed command’s `--help` before using new options with an older release.
 
 ```bash
 python -m pip install uictlapi
@@ -107,8 +110,8 @@ can still appear on stderr. Inspect them privately before sharing anything.
 
 TLS certificate verification is enabled by default. For a controller with a
 private CA, add `--ca-bundle /path/to/ca.pem`. `--no-verify` disables certificate
-verification. `--allow-insecure-http` separately permits managed credentials over
-plaintext HTTP. This exposes credentials in transit. A private CA does not
+verification. `--allow-insecure-http` permits plaintext HTTP for any request.
+This exposes credentials and data in transit. A private CA does not
 require that option.
 
 ## Find the request URL
@@ -141,7 +144,14 @@ The CLI also accepts the following formats directly.
 
 An explicit authentication host must match the request URL after normalization,
 including the effective port. Without `--auth`, the CLI makes a request without
-this managed login handler.
+this managed login handler. The CLI ignores `.netrc` for both the initial
+request and redirects. Requests can still use proxy and CA settings from the
+environment.
+
+For automation, add `--require-auth-host` to require credentials with an
+explicit host. An empty third line is invalid. A single newline after the
+second line ends a two-line file. Leading and trailing spaces in the
+password line are significant.
 
 The handler normally logs in after a matching protected request receives `401`,
 then retries the original request at most once if it can be replayed safely.
@@ -151,12 +161,19 @@ alternate login endpoint. See the library's
 [security and request behavior](https://github.com/akinfold/requests-unifi-auth/blob/main/README.md#security-and-request-behavior)
 for cookie, CSRF, replay, and redirect restrictions.
 
-Redirect following is enabled by default. `--no-allow-redirects` does not bypass
-the authentication handler's redirect checks. A rejected redirect can still
-raise `UnsafeRedirectError`. The origin check for managed credentials does
-not protect arbitrary `-H` headers. The CLI can send those headers on the
-initial request and forward them on redirects. Avoid adding cookies, CSRF
-tokens, or other secrets manually.
+The CLI requires HTTPS by default, including requests that use only `-H`.
+It follows redirects only within the original scheme, normalized host, and
+effective port. A change to any of these stops the command with exit code
+`2` before the next request. This includes `307` and `308` redirects with a
+body. Use `--no-allow-redirects` to receive a redirect response directly.
+The authentication handler can still reject it, including any redirect
+after login.
+
+To send an API key without putting it in the command line, store a header
+such as `X-API-Key: example-value` in a private UTF-8 file. Restrict its
+permissions to the owner and pass `--header-file /path/to/headers`.
+Check the initial URL independently. A header file does not bind the key
+to a host.
 
 ## Request options
 
@@ -165,27 +182,31 @@ Options belong to the HTTP method command, for example `uictlapi get --help`.
 | Option | Meaning and default |
 |---|---|
 | `-a`, `--auth TEXT` | Enable managed authentication, directly or from `@filename`. Off by default. |
+| `--require-auth-host` | Require an explicit host in `--auth`. Off by default. |
+| `--header-file PATH` | Read one header per line. Repeatable. Files are read before inline headers. |
 | `-H`, `--header TEXT` | Repeatable header. Prefer `Name=value`, for example `-H 'Accept=application/json'`. |
 | `-p`, `--param TEXT` | Repeatable query parameter, for example `-p 'limit=10'`. |
 | `-d`, `--data TEXT` | Send a raw body, file, or form fields. See the body rules below. |
 | `-j`, `--json TEXT` | JSON body from an inline value or `@filename`. |
 | `-t`, `--timeout FLOAT` | Network timeout in seconds. Defaults to `30`. Login and retry can take additional time. |
+| `--deadline FLOAT` | Positive time budget in seconds, checked between reads and requests. No default limit. |
+| `--max-response-bytes INTEGER` | Positive decoded byte limit per response read by the CLI. No default limit. |
 | `--allow-redirects`, `--no-allow-redirects` | Follow redirects by default, subject to authentication restrictions. |
 | `--verify`, `--no-verify` | Verify TLS certificates by default. |
 | `--ca-bundle PATH` | The CA bundle file takes precedence over `--verify` / `--no-verify`. |
-| `--allow-insecure-http` | Permit managed credentials over plaintext HTTP. Off by default. |
-| `-o`, `--output PATH` | Write raw response bytes to a file, overwriting an existing file. |
+| `--allow-insecure-http` | Permit plaintext HTTP. Off by default. |
+| `-o`, `--output PATH` | Stream the decoded response bytes to a private file and replace the target on completion. |
 | `--pretty`, `--no-pretty` | Pretty-print JSON responses on stdout by default. |
 | `--show-headers`, `--no-show-headers` | Print response headers. Off by default. |
 | `--status-only` | Print only the HTTP status. Skip headers and file output. |
 
-For headers, query parameters, and form fields, the CLI trims whitespace
-around keys and values and keeps the last value for each identical key.
+In headers, the first `:` or `=` separates the name and value.
+`-H 'X-Mode: a=b:c'` preserves `a=b:c`. Header names are case-insensitive.
+The last value wins. Use `--header-file` for sensitive values.
 
-The shared parser treats `=` as the separator before considering `:`. A header
-such as `-H 'X-Mode: a=b'` is therefore parsed incorrectly. Use
-`-H 'X-Mode=a=b'` for a value containing `=`. Header errors can include supplied
-values in stderr. Review errors privately.
+For query parameters and form fields, `=` takes precedence over `:`.
+The CLI trims surrounding whitespace and keeps repeated keys in order.
+Earlier versions kept only the last value.
 
 ### Request body rules
 
@@ -200,14 +221,10 @@ only. Configuration changes can affect connectivity.
 | `-d 'name=example' -d 'enabled=true'` | Multiple values become form fields. `@file` is not expanded in this mode. |
 | `-j '{"enabled":true}'` or `-j @payload.json` | Parsed JSON. Files must contain valid UTF-8 JSON. |
 
-Use one body option per request and validate JSON first. The CLI sends
-malformed, nonempty inline `-j` input as a JSON string. Invalid JSON in
-a file fails locally.
-
-| Combined options | What is sent |
-|---|---|
-| `-j '{"enabled":true}' -d 'ignored'` | A JSON value other than `null` takes precedence over all `-d` arguments. |
-| `-j 'null' -d 'text'` | The raw body `text`. With `-j 'null'` alone the CLI sends no JSON body. |
+Do not combine `-j` and `-d`. The CLI rejects that combination before sending.
+`-j null` sends the four bytes `null` with type `application/json`.
+An inline value that does not parse as JSON is sent as a JSON string.
+Invalid JSON in a file fails locally.
 
 ## Output, errors, and automation
 
@@ -217,9 +234,16 @@ raw body, including error bodies, and prints a completion message on stdout.
 Default stdout can contain private controller data. `--no-pretty` disables JSON
 formatting. Use `-o` when you need the response bytes.
 
-`--status-only` limits response output, but does not sanitize stderr, warnings,
-or tracebacks. Keep real output and diagnostics private. Use synthetic values
-when reporting a problem.
+`--status-only` skips the final response body and any output file. Normal
+error messages omit input values, file paths, and underlying exception text.
+Keep response output private. It can contain credentials and controller data.
+
+Set `--max-response-bytes` to a limit suitable for your downloads. The CLI
+checks decoded chunks before writing them. Without `-o`, it buffers the
+body for text and JSON output. `--deadline` includes time spent waiting for
+the response. It cannot interrupt a blocked socket read or an internal login.
+Use `--timeout` as well. The authentication library handles login responses
+and challenges separately.
 
 | Result | Process exit code and output |
 |---|---|
@@ -227,21 +251,21 @@ when reporting a problem.
 | A response at HTTP 400 or above is handled | `1`. The CLI may already have printed or saved the response. |
 | Invalid URL, rejected authentication data or target, or a caught Requests exception | `2`. The CLI writes a diagnostic to stderr. |
 | `--status-only` combined with `--show-headers` or `-o` | Only the HTTP status appears. The HTTP exit-code rule still applies. |
-| Local file, JSON-file, or output error | A consistent exit code of `2` is not guaranteed. A traceback may be produced. |
+| Invalid arguments, input files, output errors or exceeded limits | `2`. A known HTTP status is included in the error. |
 
-**A local error can occur after the server has processed the request.** For
-example, an output-file error occurs after the response arrives and before the
-HTTP exit-code check. A nonzero process exit code is not proof that a write was
-rejected. Check the result through the API before retrying a write, including
-after a timeout or interrupted response.
+**Check the server before retrying a write.** A request may have succeeded
+even if the connection broke or saving the response failed. The CLI reports
+an unknown outcome when it cannot determine the status. A save error does
+not cause a second request.
 
-`-o` overwrites its target even for an HTTP error response. For automation, use a
-private temporary file with restrictive permissions, check the process result
-and expected HTTP status, validate the response, and only then replace the final
-file. Do not combine this workflow with `--status-only`, which skips the file
-write. If you need the status and the body from the same request, combine
-`--show-headers` and `-o` and keep stdout private. The first line contains
-the status and subsequent lines may contain cookies or tokens.
+`-o` rejects directories and symbolic links. The CLI creates a temporary
+file in the destination directory before sending. On success it replaces
+the destination with the complete file, with owner-only permissions (`0600`
+on POSIX). A read or save failure leaves the old file in place. A complete
+HTTP error body also replaces the destination and yields exit code `1`.
+To validate a response before replacing a production file, use a separate
+path and check the status and contents first. Combine `--show-headers` and
+`-o` to see the HTTP status alongside the file. Keep stdout private.
 
 ## Docker
 
@@ -310,8 +334,7 @@ version when an installation failure prevents a controller check.
 
 Do not attach real logs, auth files, configuration, response bodies, screenshots,
 or complete browser requests. Keep addresses, hostnames, site names, resource
-IDs, cookies, passwords, and tokens out of reports. Even stderr from a status-only
-request can contain sensitive values. For suspected vulnerabilities, use
+IDs, cookies, passwords, and tokens out of reports. Use synthetic examples for all diagnostics. For suspected vulnerabilities, use
 [private vulnerability reporting](https://github.com/akinfold/uictlapi/security/advisories/new).
 For issues limited to authentication, use the [library's private channel](https://github.com/akinfold/requests-unifi-auth/security/advisories/new).
 

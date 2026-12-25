@@ -7,6 +7,23 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- Require HTTPS by default for all methods. Block redirects to another
+  origin and ignore implicit credentials from `.netrc`.
+- Parse header values at the first separator. Use `--header-file` to keep
+  keys out of process arguments and `--require-auth-host` to bind credentials.
+- Reject empty auth hosts and omit raw input and exception text from errors.
+- Require `urllib3>=2.8.1`. Dependency checks no longer push version updates.
+
+### Changed
+
+- Stream `-o` to a private file. Replace the destination only on completion.
+  Exit with code 2 on local errors and report any known HTTP status.
+- Skip the final body in status mode. Add `--deadline` and `--max-response-bytes`.
+- Send explicit JSON null, reject mixed JSON and data, and preserve repeated
+  query parameters and form fields in order.
+
 ### Documentation
 
 - Add a read-only quick start with private credential-file creation and Docker ownership guidance.

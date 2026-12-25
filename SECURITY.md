@@ -25,10 +25,10 @@ passwords, auth files, configuration, session cookies, CSRF tokens, real logs,
 response bodies, or screenshots. Replace private hostnames, addresses, site
 names, and resource IDs with synthetic values.
 
-Response output and diagnostics are not sanitized. `--show-headers` can print
-cookies and CSRF tokens. The `-o` option saves the raw body. Even with
-`--status-only`, stderr, warnings, and tracebacks can contain sensitive
-data. Keep real diagnostics private and provide a minimal reproduction.
+Response bodies and headers can contain private data. `--show-headers` can
+print cookies and CSRF tokens. The `-o` option saves the response body.
+Use `--status-only` for a status check and `--header-file` for sensitive
+headers. Keep diagnostics private and provide a synthetic reproduction.
 
 For ordinary installation or usage problems, use the
 [bug and question forms](https://github.com/akinfold/uictlapi/issues/new/choose).
