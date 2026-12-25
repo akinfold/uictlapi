@@ -1,0 +1,78 @@
+name: Coverage report
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the coverage badge to GitHub Pages"
+        type: boolean
+        default: false
+        required: true
+
+concurrency:
+  group: coverage-report
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, uictlapi-ephemeral]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test]"
+
+      - name: Show Python version
+        run: python -V
+
+      - name: Run tests with coverage
+        run: pytest --cov --cov-report term-missing --cov-report json --cov-report xml
+
+      - name: Build coverage badge
+        run: |
+          mkdir -p pages/badges
+          python scripts/build_coverage_badge.py coverage.json pages/coverage.svg
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report-${{ github.sha }}
+          path: |
+            coverage.json
+            coverage.xml
+            pages/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Pages artifact
+        if: inputs.publish
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: pages
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    needs: report
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy coverage badge
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

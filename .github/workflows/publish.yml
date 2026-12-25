@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   source-check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, uictlapi-ephemeral]
     outputs:
       version: ${{ steps.source.outputs.version }}
     steps:
@@ -35,7 +35,7 @@ jobs:
 
   test:
     needs: source-check
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, uictlapi-ephemeral]
     strategy:
       fail-fast: false
       matrix:
@@ -57,13 +57,19 @@ jobs:
           pip install -e ".[test]"
 
       - name: Ruff
-        run: ruff check src tests
+        run: ruff check .
+
+      - name: Check Ruff formatting
+        run: ruff format --check .
+
+      - name: Show Python version
+        run: python -V
 
       - name: Run tests
         run: pytest --cov --cov-report term-missing
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, uictlapi-ephemeral]
     needs: [source-check, test]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,7 +97,7 @@ jobs:
           retention-days: 14
 
   release-check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, uictlapi-ephemeral]
     needs: [source-check, build]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
