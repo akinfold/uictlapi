@@ -48,10 +48,10 @@ uictlapi = "uictlapi.cli:cli"
 
 [project.optional-dependencies]
 test = [
-    "pytest>=7.0.0",
-    "pytest-cov>=4.0.0",
-    "ruff>=0.8.0",
-    "packaging>=23.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+    "packaging>=26.4",
 ]
 
 [tool.hatch.build.targets.wheel]
