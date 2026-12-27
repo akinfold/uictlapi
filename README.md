@@ -21,7 +21,7 @@ version of UniFi Network.
 
 ## Install
 
-Use Python 3.10 or later. pip installs Click, idna, `requests>=2.32.4`,
+Use Python 3.10 or later. pip installs Click, idna, `requests>=2.33.0`,
 `urllib3>=2.8.1`, and `requests-unifi-auth>=0.3.0`.
 
 This guide describes the source tree. Check the [changelog](https://github.com/akinfold/uictlapi/blob/main/CHANGELOG.md)

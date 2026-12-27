@@ -69,6 +69,7 @@ def test_sync_only_reports_updates(sync_mod, tmp_path, monkeypatch):
     monkeypatch.setattr(sync_mod, "PYPROJECT", pyproject)
     monkeypatch.setattr(sync_mod, "fetch_pypi_version", lambda _: "0.3.1")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     assert sync_mod.sync() == 0
     assert pyproject.read_text() == text
     assert (tmp_path / "output").read_text() == (
@@ -80,3 +81,24 @@ def test_sync_only_reports_updates(sync_mod, tmp_path, monkeypatch):
 def test_sync_rejects_writing_mode(sync_mod):
     with pytest.raises(RuntimeError, match="read-only"):
         sync_mod.sync(dry_run=False)
+
+
+@pytest.mark.parametrize(
+    "latest, expected",
+    [("0.3.0", "current minimum covers"), ("0.3.1", "available for review")],
+)
+def test_dependency_summary(sync_mod, tmp_path, monkeypatch, latest, expected):
+    project = tmp_path / "pyproject.toml"
+    text = 'version = "0.2.0"\ndependencies = ["requests-unifi-auth>=0.3.0"]\n'
+    project.write_text(text)
+    summary = tmp_path / "summary"
+    monkeypatch.setattr(sync_mod, "PYPROJECT", project)
+    monkeypatch.setattr(sync_mod, "fetch_pypi_version", lambda _: latest)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    assert sync_mod.sync() == 0
+    assert project.read_text() == text
+    report = summary.read_text()
+    assert expected in report
+    assert "Required minimum: `0.3.0`" in report
+    assert f"Latest on PyPI: `{latest}`" in report

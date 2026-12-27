@@ -332,4 +332,4 @@ def test_failed_installation_probe_blocks_release(
 def test_release_workflow_checks_installations_before_publication():
     workflow = (SCRIPTS.parent / ".github/workflows/publish.yml").read_text()
     assert "python scripts/release_check.py verify --install" in workflow
-    assert "needs: release-check" in workflow
+    assert "needs: [release-check, docker-check]" in workflow

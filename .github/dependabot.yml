@@ -9,6 +9,7 @@ updates:
         patterns:
           - "*"
   - package-ecosystem: pip
+    versioning-strategy: increase-if-necessary
     directory: "/"
     schedule:
       interval: weekly
