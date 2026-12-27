@@ -33,13 +33,16 @@ def test_fork_pull_requests_use_hosted_runners():
         f"'{runners}') "
         "}}"
     )
+    for job in jobs("test.yml").values():
+        assert expected in job
     assert routing == expected
     assert "pull_request_target" not in workflow("test.yml")
 
 
-def test_dependabot_pushes_are_filtered_without_skipping_pull_requests():
+def test_only_main_pushes_trigger_checks_without_skipping_pull_requests():
     events = workflow("test.yml").split("permissions:", 1)[0]
-    assert '  push:\n    branches-ignore:\n      - "dependabot/**"' in events
+    assert "  push:\n    branches:\n      - main" in events
+    assert "branches-ignore:" not in events
     assert "  pull_request:\n" in events
     assert "github.actor" not in workflow("test.yml")
 
@@ -56,17 +59,34 @@ def test_main_checks_do_not_publish_or_transfer_artifacts():
     ):
         assert forbidden not in text
     test_job = jobs("test.yml")["test"]
-    assert 'python-version: ["3.10", "3.13"]' in test_job
-    assert "run: python -V" in test_job
+    assert 'python-version: ["3.10", "3.13", "3.15"]' in test_job
+    assert "sys.version_info[:2]" in test_job
     assert "run: |\n          python -m pip install --upgrade pip" in test_job
     for command in ("pytest --cov", "ruff check .", "ruff format --check ."):
         assert command in test_job
     build = jobs("test.yml")["build"]
-    assert "github.ref == 'refs/heads/main'" in build
-    assert "github.event_name != 'pull_request'" in build
+    assert "    if:" not in build
     assert "needs: test" in build
     assert RUNNER_LABEL in build
     assert "run: uv build" in build or "python -m build" in build
+    assert "scripts/check_ci.py distributions" in build
+    assert "scripts/check_ci.py compatibility --counterpart .ci-counterpart" in build
+    assert "ref: main" in build
+    assert "persist-credentials: false" in build
+    assert "scripts/check_ci.py minimum" in test_job
+    assert "if: matrix.python-version == '3.10'" in test_job
+
+
+def test_docker_checks_gate_publication_without_using_credentials():
+    release = jobs("publish.yml")
+    for job in (jobs("test.yml")["docker"], release["docker-check"]):
+        assert RUNNER_LABEL in job
+        assert "persist-credentials: false" in job
+        assert "run: bash scripts/check-docker.sh" in job
+        assert "continue-on-error" not in job
+        assert "login-action" not in job
+    assert "needs: source-check" in release["docker-check"]
+    assert "needs: [release-check, docker-check]" in release["pypi-publish"]
 
 
 def test_coverage_publication_is_manual_and_requires_successful_tests():
@@ -110,3 +130,10 @@ def test_self_hosted_jobs_have_no_publication_credentials(path):
         if ": write" in job or "secrets." in job:
             assert "runs-on: ubuntu-latest" in job
             assert "self-hosted" not in job
+
+
+def test_docker_checks_do_not_publish():
+    docker = jobs("test.yml")["docker"]
+    assert "run: bash scripts/check-docker.sh" in docker
+    assert "persist-credentials: false" in docker
+    assert "push: true" not in docker

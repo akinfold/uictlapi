@@ -121,6 +121,24 @@ def write_github_output(**values: str) -> None:
             handle.write(f"{key}={value}\n")
 
 
+def write_summary(current_floor: str, latest: str) -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    status = (
+        "A newer release is available for review."
+        if Version(latest) > Version(current_floor)
+        else "The current minimum covers the latest release."
+    )
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(
+            f"### {DEP_NAME}\n\n{status}\n\n"
+            f"- Required minimum: `{current_floor}`\n"
+            f"- Latest on PyPI: `{latest}`\n\n"
+            "This check does not change dependencies or publish a release.\n"
+        )
+
+
 def sync(*, dry_run: bool = True) -> int:
     if not dry_run:
         raise RuntimeError("Dependency checks are read-only")
@@ -132,6 +150,7 @@ def sync(*, dry_run: bool = True) -> int:
     if latest != str(parsed) or parsed.is_prerelease or parsed.is_devrelease:
         raise RuntimeError("PyPI did not return a canonical final release version")
     package_version = read_project_version(pyproject_text)
+    write_summary(current_floor, latest)
 
     if Version(latest) <= Version(current_floor):
         print(
